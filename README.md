@@ -25,15 +25,18 @@ pip install -r requirements-dev.txt && pytest -q
 | | |
 |---|---|
 | Data (`data_loader.py`) | 720 synthetic hours: temperature `20 + 8 sin(2πt/24) + N(0,1)`, humidity anti-correlated with it, pressure a random walk. The target is next-hour temperature |
-| Splits | Chronological 70 / 15 / 15 (train / validation / test). Nothing is shuffled across time |
+| Splits | Chronological 70 / 7.5 / 7.5 / 15 (train / validation / calibration / test). Nothing is shuffled across time |
 | Scaling | Standardisation fitted on the **training slice only**, saved in `lstm.pt` with the weights |
 | Windows | 24 past hours of all three features predict hour t. A window may look back across a split boundary, but every target stays inside its own split |
 | Model (`lstm_model.py`) | 2-layer LSTM, 32 hidden units, dropout 0.2, linear head. L1 loss, Adam (lr 0.005), 15 epochs. The epoch with the best **validation** loss is kept |
 | Baselines (`baselines.py`) | Persistence (y(t−1)); seasonal naive (y(t−24)); SARIMA(1,0,0)(1,0,0)₂₄ fitted on the training slice and filtered forward with fixed parameters |
+| Intervals (`conformal.py`) | Split conformal, 90% nominal. The half-width is the ⌈(n+1)·0.9⌉-th smallest absolute residual on the calibration slice, which is used for nothing else. `train.py` writes each model's half-width and test coverage to `results.json` |
 
 ## Results
 
-`python train.py`: 108 test hours, 3 seeds for the LSTM. MAE in °C, on **synthetic** data:
+`python train.py`: 108 test hours, 3 seeds for the LSTM. MAE in °C, on **synthetic** data.
+The LSTM figures and both plots come from a run made before the validation slice was halved to
+make room for calibration, so they need regenerating.
 
 | Model | Test MAE (°C) |
 |---|---:|
@@ -56,8 +59,10 @@ as a tie.
 - **Synthetic data only.** On a clean sinusoid an LSTM has an easy job. The value here is the
   evaluation harness (causal splits, train-only scaling, baselines, a known noise floor), not the
   number. Swapping in a real station series means replacing `generate_synthetic_weather`.
-- One-step-ahead only. Multi-step forecasting would need recursive or direct heads, and
-  probabilistic outputs.
+- One-step-ahead only. Multi-step forecasting would need recursive or direct heads.
+- The conformal coverage guarantee assumes calibration and test residuals are exchangeable. A real
+  weather series with seasons or drift can break that. The interval width is also the same for
+  every hour.
 - Small test set, no hyperparameter search.
 
 ## Project layout
@@ -66,8 +71,9 @@ as a tie.
 data_loader.py   synthetic generator, chronological split, scaler, window dataset
 lstm_model.py    stacked LSTM
 baselines.py     persistence, seasonal naive, SARIMA (causal one-step)
-train.py         training, evaluation, plots, results.json
-tests/           pytest: split order, train-only scaling, causal windows and baselines
+conformal.py     split conformal quantile and coverage, plain NumPy
+train.py         training, evaluation, intervals, plots, results.json
+tests/           pytest: split order, train-only scaling, causal windows and baselines, conformal coverage
 ```
 
 ## License
