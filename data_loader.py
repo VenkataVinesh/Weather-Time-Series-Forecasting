@@ -19,9 +19,11 @@ def generate_synthetic_weather(num_hours: int = 720, seed: int = 42) -> tuple[np
     return np.column_stack([temp, humidity, pressure]), temp
 
 
-def chronological_split(n: int, train: float = 0.7, val: float = 0.15) -> tuple[slice, slice, slice]:
-    a, b = int(n * train), int(n * (train + val))
-    return slice(0, a), slice(a, b), slice(b, n)
+def chronological_split(n: int, train: float = 0.7, holdout: float = 0.15) -> tuple[slice, slice, slice, slice]:
+    """Train, validation, calibration, test, in time order. Validation and calibration share the holdout equally."""
+    a, c = int(n * train), int(n * (train + holdout))
+    b = a + (c - a) // 2
+    return slice(0, a), slice(a, b), slice(b, c), slice(c, n)
 
 
 class Scaler:
@@ -59,9 +61,10 @@ class WindowDataset(Dataset):
 def make_loaders(features_s: np.ndarray, target_s: np.ndarray, seq_len: int, splits, batch_size: int = 32, seed: int = 0):
     """Windows may look back across a split boundary (that is past data), but every target stays inside its split."""
     g = torch.Generator().manual_seed(seed)
-    tr, va, te = (range(s.start, s.stop) for s in splits)
+    tr, va, ca, te = (range(s.start, s.stop) for s in splits)
     return (
         DataLoader(WindowDataset(features_s, target_s, seq_len, tr), batch_size=batch_size, shuffle=True, generator=g),
         DataLoader(WindowDataset(features_s, target_s, seq_len, va), batch_size=256),
+        DataLoader(WindowDataset(features_s, target_s, seq_len, ca), batch_size=256),
         DataLoader(WindowDataset(features_s, target_s, seq_len, te), batch_size=256),
     )
