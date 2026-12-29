@@ -2,6 +2,7 @@ import sys
 
 import numpy as np
 import pytest
+from statsmodels.tsa.statespace.sarimax import SARIMAX
 
 import compare_seeds
 from data_loader import chronological_split, generate_synthetic_weather
@@ -30,6 +31,18 @@ def test_bad_arguments_are_rejected(monkeypatch, argv):
     monkeypatch.setattr(sys, "argv", ["compare_seeds.py", *argv])
     with pytest.raises(SystemExit):
         compare_seeds.main()
+
+
+def test_sarima_mae_matches_one_step_errors_on_test_hours():
+    _, target = generate_synthetic_weather()
+    train, _, test = chronological_split(len(target))
+    fit = SARIMAX(target[train], order=(1, 0, 0), seasonal_order=(1, 0, 0, 24), trend="c").fit(disp=False)
+    # Continue through validation with fixed parameters, then score only test residuals.
+    errors = fit.extend(target[train.stop:test.stop]).resid
+    expected = np.mean(np.abs(errors[test.start - train.stop:]))
+
+    _, scores, _ = compare_seeds.score_models([], epochs=1)
+    assert scores["sarima_100_100_24"] == pytest.approx(expected)
 
 
 def test_two_seed_run_scores_every_model_on_the_same_hours_in_degrees(monkeypatch, capsys, tmp_path):
