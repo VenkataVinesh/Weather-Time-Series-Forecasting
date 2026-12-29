@@ -5,14 +5,15 @@ from data_loader import Scaler, WindowDataset, chronological_split, generate_syn
 
 
 def test_splits_are_chronological_and_disjoint():
-    tr, va, te = chronological_split(720)
-    assert tr.stop == va.start and va.stop == te.start and te.stop == 720
+    tr, va, ca, te = chronological_split(720)
+    assert tr.stop == va.start and va.stop == ca.start and ca.stop == te.start and te.stop == 720
     assert tr.start == 0
+    assert va.stop > va.start and ca.stop > ca.start
 
 
 def test_scaler_uses_training_statistics_only():
     x = np.arange(100, dtype=float)[:, None]
-    tr, _, _ = chronological_split(100)
+    tr, _, _, _ = chronological_split(100)
     s = Scaler().fit(x[tr])
     assert np.isclose(s.mean_[0], x[tr].mean())
     assert not np.isclose(s.mean_[0], x.mean())
@@ -20,7 +21,7 @@ def test_scaler_uses_training_statistics_only():
 
 def test_window_targets_stay_inside_their_split_and_only_look_back():
     f, y = generate_synthetic_weather(200)
-    _, va, _ = chronological_split(200)
+    _, va, _, _ = chronological_split(200)
     ds = WindowDataset(f, y, 24, range(va.start, va.stop))
     for k in range(len(ds)):
         j = ds.idx[k]
